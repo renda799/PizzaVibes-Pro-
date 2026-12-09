@@ -33,9 +33,26 @@ function rostCalc() {
 $('rostFlour').addEventListener('input',rostCalc);rostCalc();
 
 const storageKey='pizzavibes-pro-diary-v1';function readDiary(){try{const a=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(a)?a:[]}catch{return []}}
-$('saveTest').addEventListener('click',()=>{const v=calculate();if(!v){alert('Controlla i valori del calcolatore.');return;}try{const a=readDiary();a.unshift({id:Date.now(),date:new Date().toLocaleString('it-IT'),formula:v,note:$('note').value.trim()});localStorage.setItem(storageKey,JSON.stringify(a));show('diary');}catch{alert('Impossibile salvare: spazio insufficiente o archiviazione disabilitata.')}});
+$('saveTest').addEventListener('click',()=>{const v=calculate();if(!v){alert('Controlla i valori del calcolatore.');return;}try{const a=readDiary();a.unshift({id:Date.now(),date:new Date().toLocaleString('it-IT'),formula:v,note:$('note').value.trim()});localStorage.setItem(storageKey,JSON.stringify(a));$('note').value='';show('diary');}catch{alert('Impossibile salvare: spazio insufficiente o archiviazione disabilitata.')}});
 function renderEntries(){const root=$('entries');root.replaceChildren();const a=readDiary();if(!a.length){const p=document.createElement('p');p.className='muted';p.textContent='Ancora nessuna prova salvata.';root.append(p);}a.forEach(item=>{const wrap=document.createElement('article');wrap.className='recipe';const h=document.createElement('h3');h.textContent=item.date;const p=document.createElement('p');p.textContent=`Farina ${fmt(item.formula.flour)} g · Idratazione ${item.formula.hydration}% · Totale ${fmt(item.formula.total)} g${item.note?' · '+item.note:''}`;const btn=document.createElement('button');btn.className='secondary';btn.textContent='Elimina';btn.addEventListener('click',()=>{if(confirm('Eliminare questa prova?')){localStorage.setItem(storageKey,JSON.stringify(readDiary().filter(x=>x.id!==item.id)));renderEntries();}});wrap.append(h,p,btn);root.append(wrap);});}
 $('copyFormula').addEventListener('click',async()=>{const v=calculate();if(!v)return;const t=`PizzaVibes Pro\nFarina ${v.flour} g\nAcqua ${fmt(v.water)} g\nSale ${fmt(v.saltg)} g\nLievito fresco ${v.yeast} g\nOlio ${fmt(v.oilg)} g\nTotale ${fmt(v.total)} g\nPanetti da ${v.ball} g: ${v.balls}`;try{await navigator.clipboard.writeText(t);alert('Formula copiata.');}catch{prompt('Copia la formula:',t);}});
-$('exportDiary').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(readDiary(),null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pizzavibes-diario.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);});
+/* Backup: esporta e ripristina il diario (unione senza doppioni, file controllato prima di scrivere) */
+function backupMsg(t){$('backupMsg').textContent=t;}
+$('exportDiary').addEventListener('click',()=>{const dati={app:'PizzaVibes Pro',versione:1,esportato:new Date().toISOString(),diario:readDiary()};const blob=new Blob([JSON.stringify(dati,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='pizzavibes-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);backupMsg('Backup esportato: '+dati.diario.length+' prove.');});
+function validEntry(x){return x&&typeof x==='object'&&Number.isFinite(x.id)&&typeof x.date==='string'&&x.formula&&typeof x.formula==='object'&&['flour','hydration','total'].every(k=>Number.isFinite(Number(x.formula[k])))&&(x.note===undefined||typeof x.note==='string');}
+function importBackup(testo){let d;try{d=JSON.parse(testo)}catch{throw new Error('Il file non è un backup valido (JSON non leggibile).')}
+  const lista=Array.isArray(d)?d:(d&&Array.isArray(d.diario)?d.diario:null);   // accetta anche i vecchi export (solo elenco)
+  if(!lista)throw new Error('Il file non contiene un diario di PizzaVibes Pro.');
+  const validi=lista.filter(validEntry),scartati=lista.length-validi.length;
+  const attuale=readDiary(),ids=new Set(attuale.map(x=>x.id));
+  const nuovi=validi.filter(x=>!ids.has(x.id)).map(x=>({id:x.id,date:x.date,formula:x.formula,note:String(x.note||'').slice(0,2000)}));
+  const unito=[...attuale,...nuovi].sort((a,b)=>b.id-a.id);
+  localStorage.setItem(storageKey,JSON.stringify(unito));
+  return {nuovi:nuovi.length,doppioni:validi.length-nuovi.length,scartati};}
+$('importDiary').addEventListener('click',()=>$('importFile').click());
+$('importFile').addEventListener('change',async e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  if(f.size>5e6){backupMsg('File troppo grande per essere un backup del diario.');return;}
+  try{const r=importBackup(await f.text());renderEntries();backupMsg(`Ripristino completato: ${r.nuovi} prove aggiunte, ${r.doppioni} già presenti`+(r.scartati?`, ${r.scartati} non valide ignorate.`:'.'));}
+  catch(err){backupMsg(err.message||'Ripristino non riuscito.');}});
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').then(()=>{$('status').textContent='Pronta offline';}).catch(()=>{$('status').textContent='Online';}));}
 calculate();
